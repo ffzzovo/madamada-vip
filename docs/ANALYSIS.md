@@ -1,7 +1,10 @@
 # 定位流程：从 APK 找出需要填进 TargetProfile 的名字
 
-本文只讲**方法**，不含任何具体目标标识。换成你自己的目标时按顺序走一遍，
+本文以玛嗒玛嗒 1.6.3 为实例，记录完整的定位过程。换版本或换应用时按同样顺序走一遍，
 把结果填进 `module/src/com/lcs/entitlement/redirect/TargetProfile.java`。
+
+> 目标 1.6.3 的 `TargetProfile` 已经填好，直接用即可。
+> 本文的价值在于**下次版本号变了怎么重新找**。
 
 ## 0. 准备
 
@@ -29,7 +32,7 @@ EOF
 
 | 线索 | 含义 |
 |---|---|
-| `<prefix>.purchased` 之类带前缀的键名 | 偏好里的权益标记，直接就是 hook 目标 |
+| `md.purchased` 之类带前缀的键名 | 偏好里的权益标记，直接就是 hook 目标 |
 | `EntitlementSnapshot(...)` 的 `toString` | 快照类，字段顺序能直接读出来 |
 | `getEntitlementStatus` | 跨进程 Provider 的方法名 |
 | `pw_benefit_*` / `paywall_*` | 升级页文案，能看出 Pro 到底门控了什么 |
@@ -38,7 +41,7 @@ EOF
 
 ```bash
 # 谁引用了那个键名
-grep -rn '"<prefix>.purchased"' smali/ | head
+grep -rn '"md.purchased"' smali/ | head
 # 谁引用了 Provider
 grep -rn 'EntitlementStatusProvider' smali/ | head
 ```
@@ -49,7 +52,7 @@ grep -rn 'EntitlementStatusProvider' smali/ | head
 ## 3. 确认方法签名
 
 ```bash
-awk '/^\.method public final r\(\)Z/,/^\.end method/' smali/<PREFS_CLS_PATH>.smali
+awk '/^\.method public final r\(\)Z/,/^\.end method/' smali/q2/z0.smali
 ```
 
 必须确认参数类型和返回类型，`findAndHookMethod` 的签名错一个字符就静默失败。
@@ -59,12 +62,24 @@ awk '/^\.method public final r\(\)Z/,/^\.end method/' smali/<PREFS_CLS_PATH>.sma
 ## 4. 枚举门控点
 
 ```bash
-grep -rn '<PREFS_GETTER>()' sources/ | wc -l   # isPro 的调用点数量
-grep -rn '<prefix>.purchased.until' sources/   # 到期时间的使用点
+grep -rn '.m8330r()' sources/ | wc -l   # isPro 的调用点数量
+grep -rn 'md.purchased.until' sources/   # 到期时间的使用点
 ```
 
 每个调用点对应一处功能限制。把调用点附近的 UI 字符串对上，
-就能写出"解锁了什么"的清单——README 里那张表就是这么来的。
+就能写出"解锁了什么"的清单——README 里那张表就是这么来的。1.6.3 有 10 处调用点，
+集中在 `p051I4/AbstractC1443k.java`（Compose UI 各页面），全部对应三个入口：
+词典数量、自定义皮肤、自动生词本。
+
+对应的 UI 文案键（`aapt dump --values resources base.apk`）：
+
+| 键 | 简中 |
+|---|---|
+| `pw_benefit_packs` / `_sub` | 词库不限数量 / 试用版最多开启 %d 个 |
+| `pw_benefit_skins` / `_sub` | 自定义键盘皮肤 / 用照片和颜色做一套自己的键盘 |
+| `pw_benefit_wordbook` / `_sub` | 自动记录生词与读音 / %s和英语打出的词进生词本 |
+| `wordbook_unlock` | 解锁自动生词本 |
+| `home_pro_unlock` | 解锁 Pro |
 
 ## 5. 检查有没有反制
 
@@ -86,16 +101,30 @@ unzip -l app.apk | grep 'lib/'
 
 ## 6. 填进 TargetProfile
 
-| 常量 | 从哪来 |
-|---|---|
-| `PKG` | `aapt dump badging` 的 `package: name=` |
-| `APP_CLS` | Manifest 的 `application android:name` |
-| `PREFS_CLS` | 引用偏好键名的那个类 |
-| `BILLING_CLS` | 产出快照的类（搜快照类名） |
-| `SNAPSHOT_CLS` | `toString` 里带 `isPro=` 的类 |
-| `PLAN_CLS` / `BANNER_CLS` | 快照构造器的枚举参数类型 |
-| `PROVIDER_CLS` | Manifest 里 `android:authorities` 对应的 provider 类 |
-| `F_*` / `E_*` | 单字母字段名，看 smali 的 `iput` / `sget-object` |
+| 常量 | 从哪来 | 1.6.3 实测值 |
+|---|---|---|
+| `PKG` | `aapt dump badging` 的 `package: name=` | `com.catchingnow.madamada` |
+| `APP_CLS` | Manifest 的 `application android:name` | `com.catchingnow.madamada.MadamadaApplication` |
+| `PREFS_CLS` | 引用偏好键名的那个类 | `q2.z0` |
+| `BILLING_CLS` | 产出快照的类（搜快照类名） | `H2.b2` |
+| `SNAPSHOT_CLS` | `toString` 里带 `isPro=` 的类 | `H2.w` |
+| `PLAN_CLS` / `BANNER_CLS` | 快照构造器的枚举参数类型 | `H2.v` / `H2.Y1` |
+| `PROVIDER_CLS` | Manifest 里 `android:authorities` 对应的 provider 类 | `…purchase.EntitlementStatusProvider` |
+| `F_*` / `E_*` | 单字母字段名，看 smali 的 `iput` / `sget-object` | 见下 |
+
+快照 `H2.w` 的字段对照（构造器参数顺序 `ZLH2/Y1;LH2/D2;Ljava/lang/Long;ZLH2/v;Ljava/lang/Long;J`）：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `a` | boolean | isPro ← 要改的就是它 |
+| `b` | `H2.Y1` | 横幅状态 |
+| `c` | String | activeOrderId |
+| `d` | `H2.D2` | 回执 |
+| `e` | Long | finiteExpiryMillis |
+| `f` | boolean | hasPlaySubscription |
+| `g` | `H2.v` | 套餐（LIFETIME 是字段 `c`） |
+| `h` | Long | planExpiresAtMillis |
+| `i` | long | evaluatedAtMillis |
 
 **字段名最容易错。** R8 会按类内声明顺序分配 `a`、`b`、`c`…，但顺序和源码无关，
 必须以 smali 里的 `iget-boolean v0, p0, LX;->a:Z` 实际引用为准，

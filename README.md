@@ -1,82 +1,105 @@
 # madamada-vip
 
-Android 输入法应用的**权益状态重定向**研究，以 LSPosed 模块形式实现。
+玛嗒玛嗒（マダマダ / 마다마다）Android 输入法的 Pro 权益解锁模块，LSPosed 实现。
 
-模块本身不含任何具体目标信息：目标包名、混淆后的类名与方法名全部抽象成配置常量，
-按 [`docs/ANALYSIS.md`](docs/ANALYSIS.md) 的流程自己定位后填入即可。
+- 目标：`com.catchingnow.madamada` 1.6.3（versionCode 15）
+- 模块包名：`com.lcs.entitlement.redirect`
+- 已验证：LSPosed 2.0.1（Zygisk），目标 SDK 36
 
 ---
 
-## 这个模块做什么
+## 解锁了什么
 
-很多输入法把功能分成免费层和订阅层，本地用一份"快照"（snapshot）记录当前处于哪一层，
-再由 UI 各处读这个快照决定要不要弹升级页。本模块做的是把这层判断的**输入**换掉：
+原版把功能分三层：完全免费 / 试用层限制 / Pro。Pro 只门控下面三项，
+文案取自应用自己的 `localization`（简/繁/日/韩四语一致）：
 
-| 领域 | 效果 |
-|---|---|
-| **多词典并行** | 试用层对同时启用的词典数量有上限，模块解除该上限 |
-| **外观自定义** | 试用层只能选内置配色；模块开放自定义皮肤（照片背景、按键配色、透明度） |
-| **词汇记事** | 试用层不会记录自动生词；模块开启自动记录与后续复习 |
-| 通用 | 升级页不再拦截，状态行显示为已解锁状态 |
+| 功能 | 免费/试用 | 解锁后 |
+|---|---|---|
+| **词典** | 同时只能启用有限个（`pw_benefit_packs_sub` "试用版最多开启 %d 个"） | 不限数量，全部可开 |
+| **键盘外观** | 只能用内置配色 | 自定义皮肤：照片背景、按键配色、文字颜色、透明度、毛玻璃、模糊、暗化 |
+| **自动生词本** | 不记录，只有手动收藏 | 输入时自动记录生词与读音，可按遗忘曲线复习、导出、生成分享卡片 |
 
-> 具体是哪几项取决于目标版本里 `isPro` 实际门控了什么。本仓库只提供重定向机制，
-> 门控清单由你自己 dump 后确认，见 `docs/ANALYSIS.md` 的「枚举门控点」一节。
+副带效果：升级页（Paywall）不再拦截、首页状态显示为已解锁、设置里的 Pro 入口变成
+已激活状态。共有 10 处 `isPro` 门控点，全部被覆盖。
 
-## 结构
+## 效果
 
-```
-module/
-  AndroidManifest.xml        模块声明（xposedmodule / scope 用 @array/scope）
-  res/values/arrays.xml      作用域数组，填目标包名
-  assets/xposed_init         入口类全名
-  src/…/TargetProfile.java   ★ 唯一需要改的文件：包名 + 混淆类名 + 键名
-  src/…/EntitlementHook.java 挂载逻辑
-  src/…/ModuleEntry.java     xposed_init 入口
-build/build.sh               编译 + dex + 链接 + 对齐 + 签名
-docs/ANALYSIS.md             定位方法（怎么从 APK 找出下面这些名字）
-```
+- 首次启动完成引导后直接进入主界面，不再跳付费墙
+- 设置 → 词典：可以全部勾选
+- 设置 → 外观：自定义皮肤页可编辑、保存、导出
+- 词库页：打字自动进生词本，复习功能可用
+- 桌面小组件（词卡/词表）正常渲染，因为它们走 ContentProvider 读权益
 
-## 快速开始
+## 实现
+
+六层封堵，任何单层失效仍有效：
+
+| 层 | 目标 | 做法 |
+|---|---|---|
+| 取值 | `q2.z0` 的四个通用读取重载 | 按 key 强制返回 `true` / `Long.MAX_VALUE` |
+| 写入 | `q2.z0.B(key, value)` | 拦截写入，防止应用回滚状态 |
+| 计算 | `H2.b2.c(E)` / `b(E)` | 直接返回伪造的 `EntitlementSnapshot` |
+| 对象 | `H2.w` 全部构造器 | 构造后改写 `isPro`、清空到期字段 |
+| 跨进程 | `EntitlementStatusProvider.call()` | 返回 `isPro=true` 的 Bundle |
+| 落盘 | `Application.onCreate` | 预置两个 prefs 文件 |
+
+细节见 [`docs/ANALYSIS.md`](docs/ANALYSIS.md)：那里写了怎么从 APK 自己找出这些混淆名。
+
+## 使用
 
 ```bash
-# 1. 改配置
-$EDITOR module/src/com/lcs/entitlement/TargetProfile.java
-
-# 2. 编译（需要 JDK17、Android build-tools、Xposed API 82）
-export BT=/path/to/android-sdk/build-tools/34.0.0
-export ANDROID_JAR=/path/to/platforms/android-34/android.jar
-export XP_API=/path/to/api-82.jar
-bash build/build.sh
-
-# 3. 产物
-ls dist/*.apk
+# 装
+adb install -r dist/entitlement-redirect.apk
 ```
 
-安装后在 LSPosed 管理器启用模块、勾选目标应用作用域，强制停止目标进程再打开。
+1. LSPosed 管理器 → 模块 → 启用「Entitlement Redirect」
+2. 作用域勾选「玛嗒玛嗒」（模块内已预置 `xposedscope` 数组，通常自动勾上）
+3. 强制停止玛嗒玛嗒，重新打开
+4. 看日志确认：`logcat | grep EntRedirect`
+   ```
+   EntRedirect: attach pkg=com.catchingnow.madamada proc=com.catchingnow.madamada
+   EntRedirect: getters ok
+   EntRedirect: evaluator ok
+   EntRedirect: snapshot ok
+   EntRedirect: provider ok
+   EntRedirect: seeded
+   ```
 
-## 设计要点
+## 自己编译
 
-**多个入口同时封堵。** 只改一个 `isPro()` getter 通常不够：应用内部有缓存快照、
-有跨进程 ContentProvider、有偏好写入回滚。模块按 5 层下手：
+需要 JDK 17、Android build-tools 34、Xposed API 82：
 
-1. **取值层** —— 偏好门面的通用读取方法按 key 强制返回值（布尔、long、Object 三个重载）
-2. **写入层** —— 拦截偏好写入，防止应用把状态写回未解锁
-3. **计算层** —— 权益计算器返回伪造快照
-4. **对象层** —— 快照类构造器落地后再改一次字段，兜住直接 new 出来的路径
-5. **跨进程层** —— ContentProvider 的 `call()` 直接返回伪造 Bundle（桌面小组件走这条）
-6. **落盘层** —— Application 启动时把偏好预置一次
+```bash
+export BT=/path/to/build-tools/34.0.0
+export ANDROID_JAR=/path/to/platforms/android-34/android.jar
+export XP_API=/path/to/api-82.jar       # de/robv/android/xposed
+bash build.sh
+```
 
-**容错。** 每个 hook 独立 try/catch，类名对不上时只在日志里记一行，不影响其它 hook。
-目标版本升级后通常只有部分类名变化，剩余 hook 仍能生效。
+产物在 `dist/entitlement-redirect.apk`。首次运行会自动生成 `debug.keystore`（已 gitignore）。
 
-**日志。** 全部走 `XposedBridge.log`，tag 见 `TargetProfile.LOG_TAG`。
+`scripts/package_apk.py` 负责最后打包：`resources.arsc` 保持不压缩并 4 字节对齐，
+等价 `zipalign -p 4`。之所以自己实现，是因为部分 aarch64 环境下 SDK 自带的
+`zipalign` 是 x86-64 二进制无法执行。
 
-## 兼容性
+## 适配其它版本
 
-- 目标 SDK 31+，模块 `minSdk 26`
-- LSPosed 2.0.x 验证通过（Zygisk 模式）
-- 无 native 层校验依赖；若目标带签名校验或反调试，需另行处理
+改 `module/src/com/lcs/entitlement/redirect/TargetProfile.java` 一个文件即可，
+里面全是明文常量，按 `docs/ANALYSIS.md` 的步骤重新定位后替换。
 
-## 免责
+R8 的混淆名跨版本会变（`q2.z0` → 可能是别的），单字母字段名（`F_*`）尤其容易变，
+必须以 smali 里 `iget` / `iput` 的实际引用为准。
 
-仅供学习 Android 应用状态管理与 Hook 技术。请在你拥有或获授权的设备与副本上使用。
+模块对类找不到是容错的：每个 hook 独立 try/catch，日志里会写明哪一层 `fail:`，
+其余层照常工作。
+
+## 已知限制
+
+- 类名硬编码，目标大版本更新后需要重新适配
+- 没有处理签名校验——1.6.3 本身没有全局签名校验，只有 Provider 里一处
+  `checkSignatures` 用于限制同签名应用互调，不影响 Hook
+- 无 native 层依赖（目标无 `lib/`），若后续版本引入 JNI 校验需要额外处理
+
+## License
+
+MIT

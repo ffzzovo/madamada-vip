@@ -21,7 +21,7 @@ DIST="$ROOT/dist"
 AAPT2="${AAPT2:-aapt2}"
 
 rm -rf "$OUT"
-mkdir -p "$OUT/classes" "$OUT/dex" "$OUT/stage" "$DIST"
+mkdir -p "$OUT/classes" "$OUT/dex" "$OUT/flat" "$OUT/stage" "$DIST"
 
 echo "== javac =="
 javac -source 8 -target 8 -nowarn \
@@ -34,10 +34,12 @@ echo "== d8 =="
       $(find "$OUT/classes" -name '*.class')
 
 echo "== aapt2 link =="
+"$AAPT2" compile --dir "$MOD/res" -o "$OUT/flat"
 "$AAPT2" link -o "$OUT/base.apk" \
       -I "$ANDROID_JAR" \
       --manifest "$MOD/AndroidManifest.xml" \
-      --min-sdk-version 26 --target-sdk-version 34
+      --min-sdk-version 26 --target-sdk-version 34 \
+      "$OUT"/flat/*.flat
 
 echo "== stage =="
 ( cd "$OUT/stage" && unzip -o -q ../base.apk )
