@@ -2,9 +2,24 @@
 
 玛嗒玛嗒（マダマダ / 마다마다）Android 输入法的 Pro 权益解锁模块，LSPosed 实现。
 
-- 目标：`com.catchingnow.madamada` 1.6.3（versionCode 15）
-- 模块包名：`com.lcs.entitlement.redirect`
-- 已验证：LSPosed 2.0.1（Zygisk），目标 SDK 36
+## 适配版本
+
+| 项目 | 值 |
+|---|---|
+| 应用名称 | 玛嗒玛嗒 / マダマダ / 마다마다 |
+| 应用包名 | `com.catchingnow.madamada` |
+| **适配版本** | **1.6.3** |
+| versionCode | 15 |
+| targetSdk | 36（Android 16） |
+| minSdk | 31（Android 12） |
+| 架构 | 无 native 库，纯 Java/Kotlin + Compose |
+| 模块包名 | `com.lcs.entitlement.redirect` |
+| 模块版本 | 1.0 |
+
+**仅适配 1.6.3。** 其它版本 R8 混淆名不同，模块会加载失败（不会崩溃，日志报 `fail:`），
+需按 [`docs/ANALYSIS.md`](docs/ANALYSIS.md) 重新定位后改 `TargetProfile.java`。
+
+验证环境：LSPosed 2.0.1 (7639) Zygisk 模式，Android 15 / KernelSU。
 
 ---
 
@@ -45,12 +60,19 @@
 
 细节见 [`docs/ANALYSIS.md`](docs/ANALYSIS.md)：那里写了怎么从 APK 自己找出这些混淆名。
 
-## 使用
+## 下载
+
+到 [Releases](https://github.com/ffzzovo/madamada-vip/releases/latest) 下载
+`entitlement-redirect-1.0.apk`，或用命令行：
 
 ```bash
-# 装
-adb install -r dist/entitlement-redirect.apk
+adb install -r entitlement-redirect-1.0.apk
 ```
+
+> Release 里的 APK 用项目自带的 debug 密钥签名。如果你要自己编，签名不同不影响功能，
+> 但同签名才能覆盖安装——先卸载旧版本再装新的。
+
+## 使用
 
 1. LSPosed 管理器 → 模块 → 启用「Entitlement Redirect」
 2. 作用域勾选「玛嗒玛嗒」（模块内已预置 `xposedscope` 数组，通常自动勾上）

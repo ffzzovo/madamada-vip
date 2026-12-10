@@ -19,6 +19,7 @@ DIST="$ROOT/dist"
 : "${ANDROID_JAR:?需要设置 ANDROID_JAR}"
 : "${XP_API:?需要设置 XP_API}"
 AAPT2="${AAPT2:-aapt2}"
+VER="$(grep -oP 'android:versionName="\K[^"]+' "$MOD/AndroidManifest.xml")"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/classes" "$OUT/dex" "$OUT/flat" "$OUT/stage" "$DIST"
@@ -60,7 +61,7 @@ fi
 java -jar "$BT/lib/apksigner.jar" sign \
      --ks "$KS" --ks-pass pass:android --key-pass pass:android --ks-key-alias module \
      --min-sdk-version 26 \
-     --out "$DIST/entitlement-redirect.apk" "$OUT/unsigned.apk"
+     --out "$DIST/entitlement-redirect-$VER.apk" "$OUT/unsigned.apk"
 
-java -jar "$BT/lib/apksigner.jar" verify --verbose "$DIST/entitlement-redirect.apk" | head -5
+java -jar "$BT/lib/apksigner.jar" verify --verbose "$DIST/entitlement-redirect-$VER.apk" | head -5
 ls -l "$DIST"
